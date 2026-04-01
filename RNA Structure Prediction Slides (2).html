@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SE(3) Equivariance — NLP Lens</title>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,wght@0,300;0,400;1,300&family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:        #F7F5F0;
+  --surface:   #FFFFFF;
+  --surface2:  #F1EFE8;
+  --border:    rgba(0,0,0,0.07);
+  --border2:   rgba(0,0,0,0.13);
+  --text:      #2C2C2A;
+  --muted:     #888780;
+  --hint:      #B4B2A9;
+
+  --purple:    #534AB7;
+  --purple-lt: #EEEDFE;
+  --purple-md: #AFA9EC;
+
+  --teal:      #0F6E56;
+  --teal-lt:   #E1F5EE;
+  --teal-md:   #5DCAA5;
+
+  --coral:     #993C1D;
+  --coral-lt:  #FAECE7;
+  --coral-md:  #F0997B;
+
+  --amber:     #854F0B;
+  --amber-lt:  #FAEEDA;
+
+  --mono: 'DM Mono', monospace;
+  --sans: 'DM Sans', sans-serif;
+  --serif: 'Newsreader', serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { background: var(--bg); color: var(--text); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+
+/* ── header ── */
+header {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 3rem 2rem 0;
+  border-bottom: 0.5px solid var(--border2);
+  padding-bottom: 2rem;
+}
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--purple);
+  margin-bottom: .7rem;
+}
+h1 {
+  font-family: var(--serif);
+  font-size: clamp(1.8rem, 4vw, 2.8rem);
+  font-weight: 300;
+  font-style: italic;
+  line-height: 1.15;
+  letter-spacing: -.01em;
+  color: var(--text);
+  margin-bottom: .6rem;
+}
+h1 em { font-style: normal; color: var(--purple); font-weight: 400; }
+.subtitle {
+  font-size: 14px;
+  color: var(--muted);
+  max-width: 500px;
+  line-height: 1.65;
+  font-weight: 300;
+}
+
+/* ── layout ── */
+main {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 1.5rem 2rem 3rem;
+  display: grid;
+  gap: 14px;
+}
+
+/* ── controls ── */
+.controls-bar {
+  background: var(--surface);
+  border: 0.5px solid var(--border2);
+  border-radius: 14px;
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.ctrl-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 180px;
+}
+.ctrl-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  letter-spacing: .08em;
+  white-space: nowrap;
+}
+input[type=range] {
+  flex: 1;
+  -webkit-appearance: none;
+  height: 2px;
+  background: var(--border2);
+  border-radius: 2px;
+  outline: none;
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  background: var(--purple);
+  cursor: pointer;
+  border: 2px solid white;
+  box-shadow: 0 0 0 1px var(--purple-md);
+  transition: transform .15s;
+}
+input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.25); }
+.angle-val {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--purple);
+  min-width: 36px;
+  text-align: right;
+}
+.btn {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .07em;
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 0.5px solid var(--border2);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: all .15s;
+}
+.btn:hover { background: var(--purple-lt); border-color: var(--purple-md); color: var(--purple); }
+.btn.active { background: var(--purple-lt); border-color: var(--purple); color: var(--purple); }
+.axis-group { display: flex; gap: 4px; }
+
+/* ── panels ── */
+.panels { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.panel {
+  background: var(--surface);
+  border: 0.5px solid var(--border2);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 16px 9px;
+  border-bottom: 0.5px solid var(--border);
+}
+.panel-title {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text);
+  letter-spacing: .05em;
+}
+.badge {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 20px;
+  font-weight: 500;
+}
+.badge-fail { background: var(--coral-lt); color: var(--coral); }
+.badge-ok   { background: var(--teal-lt);  color: var(--teal); }
+.badge-inv  { background: var(--purple-lt);color: var(--purple); }
+canvas { display: block; width: 100%; background: var(--bg); }
+.panel-foot {
+  padding: 8px 16px 11px;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.55;
+  border-top: 0.5px solid var(--border);
+}
+.panel-foot code {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--purple);
+  background: var(--purple-lt);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+/* ── attention panel ── */
+.attn-panel {
+  background: var(--surface);
+  border: 0.5px solid var(--border2);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.attn-inner { display: grid; grid-template-columns: 1fr 1fr; }
+.attn-half { padding: 10px 16px 12px; }
+.attn-half + .attn-half { border-left: 0.5px solid var(--border); }
+.attn-sub {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  margin-bottom: 6px;
+  letter-spacing: .05em;
+}
+
+/* ── metrics ── */
+.metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.metric {
+  background: var(--surface);
+  border: 0.5px solid var(--border2);
+  border-radius: 12px;
+  padding: 14px 16px;
+  text-align: center;
+}
+.metric-val {
+  font-family: var(--mono);
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.1;
+  margin-bottom: 5px;
+}
+.metric-lbl { font-size: 10px; color: var(--muted); line-height: 1.5; }
+.mv-bad  { color: var(--coral); }
+.mv-good { color: var(--teal); }
+.mv-inv  { color: var(--purple); }
+
+/* ── NLP map ── */
+.nlp-map {
+  background: var(--surface);
+  border: 0.5px solid var(--border2);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.map-head {
+  padding: 11px 18px;
+  border-bottom: 0.5px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.map-head-title {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text);
+  letter-spacing: .05em;
+}
+.map-rows { padding: 4px 0 6px; }
+.map-row {
+  display: grid;
+  grid-template-columns: 1fr 24px 1fr;
+  align-items: center;
+  padding: 6px 18px;
+  border-bottom: 0.5px solid var(--border);
+  gap: 8px;
+  transition: background .12s;
+}
+.map-row:last-child { border-bottom: none; }
+.map-row:hover { background: var(--surface2); }
+.pill {
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 3px 8px;
+  border-radius: 20px;
+  display: inline-block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pill-nlp { background: var(--purple-lt); color: var(--purple); }
+.pill-rna { background: var(--teal-lt);   color: var(--teal); }
+.map-sep  { color: var(--hint); text-align: center; font-size: 13px; }
+
+/* ── footer ── */
+footer {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 1.2rem 2rem 2.5rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-top: 0.5px solid var(--border2);
+}
+footer a {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  text-decoration: none;
+  letter-spacing: .05em;
+  transition: color .15s;
+}
+footer a:hover { color: var(--purple); }
+.eq-line { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.eq-line span { color: var(--purple); }
+
+@media (max-width: 580px) {
+  .panels, .metrics, .attn-inner { grid-template-columns: 1fr; }
+  .attn-half + .attn-half { border-left: none; border-top: 0.5px solid var(--border); }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="eyebrow">NLP class project · SE(3) equivariance</div>
+  <h1>Symmetry-Preserving<br><em>Transformers</em> for RNA</h1>
+  <p class="subtitle">Every concept maps to something you already know from NLP. Rotate the molecule and watch what breaks — and what doesn't.</p>
+</header>
+
+<main>
+
+  <div class="controls-bar">
+    <div class="ctrl-group">
+      <span class="ctrl-label">angle</span>
+      <input type="range" id="angle" min="0" max="360" value="0" step="1">
+      <span class="angle-val" id="angle-val">0°</span>
+    </div>
+    <div class="ctrl-group" style="flex:0">
+      <span class="ctrl-label">axis</span>
+      <div class="axis-group">
+        <button class="btn active" id="ax-z" onclick="setAxis('z')">Z</button>
+        <button class="btn" id="ax-y" onclick="setAxis('y')">Y</button>
+        <button class="btn" id="ax-x" onclick="setAxis('x')">X</button>
+      </div>
+    </div>
+    <button class="btn" id="play-btn" onclick="toggleAnim()">▶ play</button>
+    <button class="btn" onclick="resetAll()">reset</button>
+  </div>
+
+  <div class="panels">
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">naive MLP</span>
+        <span class="badge badge-fail">not equivariant</span>
+      </div>
+      <canvas id="c-mlp" height="200"></canvas>
+      <div class="panel-foot">
+        Uses raw <code>(x,y,z)</code> — like absolute token positions. Faded dots show where output <em>should</em> land. Watch them drift on rotation.
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">SE(3) attention</span>
+        <span class="badge badge-ok">equivariant</span>
+      </div>
+      <canvas id="c-se3" height="200"></canvas>
+      <div class="panel-foot">
+        Uses pairwise distances — like relative position bias. Output tracks the molecule exactly. <code>f(Rx) = Rf(x)</code>
+      </div>
+    </div>
+  </div>
+
+  <div class="attn-panel">
+    <div class="panel-head">
+      <span class="panel-title">attention heatmap</span>
+      <span class="badge badge-inv">invariant under rotation</span>
+    </div>
+    <div class="attn-inner">
+      <div class="attn-half">
+        <div class="attn-sub">original orientation</div>
+        <canvas id="c-attn-orig" height="120"></canvas>
+      </div>
+      <div class="attn-half">
+        <div class="attn-sub">after rotation — identical</div>
+        <canvas id="c-attn-rot" height="120"></canvas>
+      </div>
+    </div>
+    <div class="panel-foot" style="border-top:0.5px solid var(--border);padding:8px 16px 10px">
+      Distance matrix stays frozen regardless of rotation. NLP parallel: attention logits are permutation-invariant scalars. <code>f(Rx) = f(x)</code>
+    </div>
+  </div>
+
+  <div class="metrics">
+    <div class="metric">
+      <div class="metric-val mv-bad" id="m-mlp">—</div>
+      <div class="metric-lbl">MLP equivariance error<br>should be large</div>
+    </div>
+    <div class="metric">
+      <div class="metric-val mv-good" id="m-se3">—</div>
+      <div class="metric-lbl">SE(3) equivariance error<br>should be ~0</div>
+    </div>
+    <div class="metric">
+      <div class="metric-val mv-inv" id="m-inv">—</div>
+      <div class="metric-lbl">distance matrix drift<br>exactly 0.000</div>
+    </div>
+  </div>
+
+  <div class="nlp-map">
+    <div class="map-head">
+      <span class="map-head-title">NLP → SE(3) concept map</span>
+      <span class="badge badge-inv">same symmetry, different group</span>
+    </div>
+    <div class="map-rows">
+      <div class="map-row"><span class="pill pill-nlp">Permutation equivariance</span><span class="map-sep">↔</span><span class="pill pill-rna">SE(3) equivariance</span></div>
+      <div class="map-row"><span class="pill pill-nlp">Attention logit (scalar)</span><span class="map-sep">↔</span><span class="pill pill-rna">Pairwise distance (invariant)</span></div>
+      <div class="map-row"><span class="pill pill-nlp">Contextual embedding</span><span class="map-sep">↔</span><span class="pill pill-rna">Updated 3D coordinate</span></div>
+      <div class="map-row"><span class="pill pill-nlp">Absolute token index</span><span class="map-sep">↔</span><span class="pill pill-rna">Raw (x,y,z) — breaks symmetry</span></div>
+      <div class="map-row"><span class="pill pill-nlp">Relative position bias</span><span class="map-sep">↔</span><span class="pill pill-rna">Distance-based attention</span></div>
+      <div class="map-row"><span class="pill pill-nlp">Long-range dependency</span><span class="map-sep">↔</span><span class="pill pill-rna">Base pairing (nt 12 ↔ nt 187)</span></div>
+    </div>
+  </div>
+
+</main>
+
+<footer>
+  <div class="eq-line"><span>f(Rx) = Rf(x)</span> equivariant &nbsp;·&nbsp; <span>f(Rx) = f(x)</span> invariant</div>
+  <div style="display:flex;gap:20px">
+    <a href="https://github.com/LappyG/se3-nlp-demo">github.com/LappyG/se3-nlp-demo</a>
+    <a href="https://arxiv.org/abs/2006.10503">SE(3)-Transformers paper ↗</a>
+  </div>
+</footer>
+
+<script>
+const TOKENS  = ['A','U','G','C','A'];
+const COLORS  = ['#534AB7','#0F6E56','#993C1D','#854F0B','#534AB7'];
+const COLORS_LT = ['#EEEDFE','#E1F5EE','#FAECE7','#FAEEDA','#EEEDFE'];
+
+const ORIG = [
+  [ 1.0,  0.0,  0.0],
+  [ 0.0,  1.5,  0.5],
+  [-1.0,  0.5, -0.5],
+  [ 0.5, -1.0,  1.0],
+  [-0.5, -0.5, -1.0],
+];
+const W0 = [[0.3,-0.1,0.2],[-0.2,0.4,0.1],[0.1,-0.3,0.5]];
+
+let axis = 'z', animId = null, animAngle = 0;
+
+function rotMat(ax, deg) {
+  const r = deg*Math.PI/180, c = Math.cos(r), s = Math.sin(r);
+  if (ax==='z') return [[c,-s,0],[s,c,0],[0,0,1]];
+  if (ax==='y') return [[c,0,s],[0,1,0],[-s,0,c]];
+  return [[1,0,0],[0,c,-s],[0,s,c]];
+}
+function mulR(R,p) {
+  return [R[0][0]*p[0]+R[0][1]*p[1]+R[0][2]*p[2],
+          R[1][0]*p[0]+R[1][1]*p[1]+R[1][2]*p[2],
+          R[2][0]*p[0]+R[2][1]*p[1]+R[2][2]*p[2]];
+}
+function rotatePts(pts,R) { return pts.map(p=>mulR(R,p)); }
+function dist(a,b) { return Math.sqrt((a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2); }
+function distMat(pts) { return pts.map((a)=>pts.map((b)=>dist(a,b))); }
+
+function se3Forward(pts) {
+  const D = distMat(pts);
+  const attn = D.map(row=>{ const w=row.map(d=>Math.exp(-d)), s=w.reduce((a,b)=>a+b,0); return w.map(v=>v/s); });
+  return pts.map((pi,i)=>{
+    let ox=0,oy=0,oz=0;
+    pts.forEach((pj,j)=>{ const a=attn[i][j]; ox+=a*(pj[0]-pi[0]); oy+=a*(pj[1]-pi[1]); oz+=a*(pj[2]-pi[2]); });
+    return [pi[0]+ox, pi[1]+oy, pi[2]+oz];
+  });
+}
+function mlpForward(pts) {
+  return pts.map(([x,y,z])=>[W0[0][0]*x+W0[0][1]*y+W0[0][2]*z+0.1, W0[1][0]*x+W0[1][1]*y+W0[1][2]*z-0.05, W0[2][0]*x+W0[2][1]*y+W0[2][2]*z+0.08]);
+}
+function proj(pt,W,H,sc=52) { return [W/2+pt[0]*sc, H/2-pt[1]*sc]; }
+
+function drawMol(id, inPts, outPts) {
+  const cv=document.getElementById(id);
+  cv.width=cv.offsetWidth; const W=cv.width, H=cv.height;
+  const ctx=cv.getContext('2d');
+  ctx.clearRect(0,0,W,H);
+
+  for(let i=0;i<inPts.length;i++) for(let j=i+1;j<inPts.length;j++){
+    const [ax,ay]=proj(inPts[i],W,H), [bx,by]=proj(inPts[j],W,H);
+    ctx.beginPath(); ctx.moveTo(ax,ay); ctx.lineTo(bx,by);
+    ctx.strokeStyle='rgba(0,0,0,0.05)'; ctx.lineWidth=1; ctx.stroke();
+  }
+
+  outPts.forEach((op,i)=>{
+    const [px,py]=proj(op,W,H);
+    ctx.beginPath(); ctx.arc(px,py,6,0,Math.PI*2);
+    ctx.fillStyle=COLORS_LT[i]; ctx.strokeStyle=COLORS[i]+'60'; ctx.lineWidth=1;
+    ctx.fill(); ctx.stroke();
+  });
+
+  inPts.forEach((ip,i)=>{
+    const [sx,sy]=proj(ip,W,H), [ex,ey]=proj(outPts[i],W,H);
+    ctx.beginPath(); ctx.moveTo(sx,sy); ctx.lineTo(ex,ey);
+    ctx.strokeStyle=COLORS[i]+'30'; ctx.lineWidth=1; ctx.stroke();
+  });
+
+  inPts.forEach((pt,i)=>{
+    const [px,py]=proj(pt,W,H);
+    ctx.beginPath(); ctx.arc(px,py,12,0,Math.PI*2);
+    ctx.fillStyle=COLORS_LT[i]; ctx.strokeStyle=COLORS[i]; ctx.lineWidth=1.5;
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle=COLORS[i];
+    ctx.font='bold 10px DM Mono, monospace';
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(TOKENS[i],px,py);
+  });
+}
+
+function drawAttn(id, D) {
+  const cv=document.getElementById(id);
+  cv.width=cv.offsetWidth; const W=cv.width, H=cv.height;
+  const ctx=cv.getContext('2d');
+  ctx.clearRect(0,0,W,H);
+  const N=5, pad=22;
+  const cW=(W-pad)/N, cH=(H-pad)/N;
+  const maxD=Math.max(...D.flat().filter(v=>v>0));
+  for(let i=0;i<N;i++) for(let j=0;j<N;j++){
+    const v=1-D[i][j]/maxD;
+    ctx.fillStyle=`rgba(83,74,183,${(v*0.75).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.roundRect(pad+j*cW+2, pad+i*cH+2, cW-4, cH-4, 4);
+    ctx.fill();
+  }
+  ctx.fillStyle='rgba(136,135,128,0.7)';
+  ctx.font='9px DM Mono, monospace';
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  TOKENS.forEach((t,i)=>{
+    ctx.fillText(t, pad+i*cW+cW/2, pad/2);
+    ctx.fillText(t, pad/2, pad+i*cH+cH/2);
+  });
+}
+
+function eqErr(a,b) {
+  let e=0; a.forEach((p,i)=>{ e+=(p[0]-b[i][0])**2+(p[1]-b[i][1])**2+(p[2]-b[i][2])**2; });
+  return Math.sqrt(e/a.length);
+}
+
+function render() {
+  const deg=parseInt(document.getElementById('angle').value);
+  document.getElementById('angle-val').textContent=deg+'°';
+  const R=rotMat(axis,deg);
+  const rotPts=rotatePts(ORIG,R);
+
+  const mlpO=mlpForward(ORIG), mlpR=mlpForward(rotPts), mlpExp=rotatePts(mlpO,R);
+  const se3O=se3Forward(ORIG), se3R=se3Forward(rotPts), se3Exp=rotatePts(se3O,R);
+  const D0=distMat(ORIG), D1=distMat(rotPts);
+  let maxDiff=0; D0.forEach((row,i)=>row.forEach((v,j)=>{ maxDiff=Math.max(maxDiff,Math.abs(v-D1[i][j])); }));
+
+  drawMol('c-mlp', rotPts, mlpR);
+  drawMol('c-se3', rotPts, se3R);
+  drawAttn('c-attn-orig', D0);
+  drawAttn('c-attn-rot', D1);
+
+  document.getElementById('m-mlp').textContent=eqErr(mlpR,mlpExp).toFixed(3);
+  document.getElementById('m-se3').textContent=eqErr(se3R,se3Exp).toFixed(6);
+  document.getElementById('m-inv').textContent=maxDiff<1e-8?'0.000':maxDiff.toFixed(6);
+}
+
+function setAxis(a) {
+  axis=a;
+  ['x','y','z'].forEach(ax=>document.getElementById('ax-'+ax).classList.toggle('active',ax===a));
+  render();
+}
+function toggleAnim() {
+  const btn=document.getElementById('play-btn');
+  if(animId){ clearInterval(animId); animId=null; btn.textContent='▶ play'; btn.classList.remove('active'); }
+  else { btn.textContent='⏸ pause'; btn.classList.add('active');
+    animId=setInterval(()=>{ animAngle=(animAngle+1.2)%360; document.getElementById('angle').value=animAngle; render(); },16); }
+}
+function resetAll() {
+  if(animId){ clearInterval(animId); animId=null; }
+  document.getElementById('play-btn').textContent='▶ play';
+  document.getElementById('play-btn').classList.remove('active');
+  document.getElementById('angle').value=0; animAngle=0; render();
+}
+
+document.getElementById('angle').addEventListener('input',render);
+window.addEventListener('resize',render);
+render();
+</script>
+</body>
+</html>

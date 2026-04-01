@@ -1,0 +1,259 @@
+
+<style>
+*{box-sizing:border-box}
+.wrap{padding:1.2rem 1rem 1.5rem;font-size:13px;color:var(--color-text-secondary)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.panel{background:var(--color-background-secondary);border-radius:12px;padding:12px}
+.panel-title{font-size:12px;font-weight:500;margin:0 0 6px;color:var(--color-text-primary)}
+canvas{display:block;width:100%;border-radius:8px;background:var(--color-background-primary);border:0.5px solid var(--color-border-tertiary)}
+.controls{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.ctrl-label{font-size:12px;color:var(--color-text-secondary);white-space:nowrap}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;padding:3px 10px;border-radius:20px}
+.badge-ok{background:#E1F5EE;color:#085041}
+.badge-fail{background:#FCEBEB;color:#791F1F}
+.badge-inv{background:#EEEDFE;color:#3C3489}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.metric{background:var(--color-background-secondary);border-radius:8px;padding:8px 10px;text-align:center}
+.metric-val{font-size:18px;font-weight:500;color:var(--color-text-primary);line-height:1.2}
+.metric-lbl{font-size:10px;color:var(--color-text-secondary);margin-top:2px}
+.nlp-map{border:0.5px solid var(--color-border-tertiary);border-radius:10px;padding:10px 14px;margin-top:10px}
+.map-row{display:grid;grid-template-columns:1fr 20px 1fr;gap:4px;align-items:center;padding:4px 0;border-bottom:0.5px solid var(--color-border-tertiary);font-size:11px}
+.map-row:last-child{border-bottom:none}
+.nlp-pill{background:#EEEDFE;color:#3C3489;padding:2px 7px;border-radius:10px;font-size:10px;font-weight:500}
+.rna-pill{background:#E1F5EE;color:#085041;padding:2px 7px;border-radius:10px;font-size:10px;font-weight:500}
+.sep{color:var(--color-text-tertiary);text-align:center;font-size:13px}
+</style>
+
+<div class="wrap">
+<div class="controls">
+  <span class="ctrl-label">Rotation angle</span>
+  <input type="range" min="0" max="360" value="0" id="angle" style="flex:1;min-width:80px" step="1">
+  <span id="angle-val" style="font-size:12px;font-weight:500;min-width:36px">0°</span>
+  <button onclick="animToggle()" id="anim-btn" style="font-size:12px;padding:4px 12px">Play</button>
+  <button onclick="resetAngle()" style="font-size:12px;padding:4px 12px">Reset</button>
+</div>
+
+<div class="row">
+  <div class="panel">
+    <p class="panel-title">Standard MLP <span class="badge badge-fail">NOT equivariant</span></p>
+    <canvas id="c-mlp" height="180"></canvas>
+    <div style="margin-top:6px;font-size:11px;color:var(--color-text-secondary)">Uses raw (x,y,z) — like absolute token positions. Output drifts on rotation.</div>
+  </div>
+  <div class="panel">
+    <p class="panel-title">SE(3) attention <span class="badge badge-ok">equivariant</span></p>
+    <canvas id="c-se3" height="180"></canvas>
+    <div style="margin-top:6px;font-size:11px;color:var(--color-text-secondary)">Uses pairwise distances — like relative position bias. Output rotates consistently.</div>
+  </div>
+</div>
+
+<div class="panel" style="margin-bottom:10px">
+  <p class="panel-title">Attention heatmap <span class="badge badge-inv">invariant under rotation</span></p>
+  <canvas id="c-attn" height="90"></canvas>
+  <div style="margin-top:5px;font-size:11px;color:var(--color-text-secondary)">Distance matrix between 5 nucleotides (A U G C A). Rotate all you want — the scores don't change. NLP parallel: attention logits are permutation-invariant scalars.</div>
+</div>
+
+<div class="metrics">
+  <div class="metric"><div class="metric-val" id="m-mlp" style="color:#A32D2D">–</div><div class="metric-lbl">MLP equivariance error</div></div>
+  <div class="metric"><div class="metric-val" id="m-se3" style="color:#085041">–</div><div class="metric-lbl">SE(3) equivariance error</div></div>
+  <div class="metric"><div class="metric-val" id="m-inv" style="color:#3C3489">–</div><div class="metric-lbl">Distance change after rotation</div></div>
+</div>
+
+<div class="nlp-map" style="margin-top:10px">
+  <div style="font-size:11px;font-weight:500;color:var(--color-text-primary);margin-bottom:6px">NLP → SE(3) concept map</div>
+  <div class="map-row"><span class="nlp-pill">Permutation equivariance</span><span class="sep">↔</span><span class="rna-pill">SE(3) equivariance</span></div>
+  <div class="map-row"><span class="nlp-pill">Attention logit (scalar)</span><span class="sep">↔</span><span class="rna-pill">Pairwise distance (invariant)</span></div>
+  <div class="map-row"><span class="nlp-pill">Contextual embedding</span><span class="sep">↔</span><span class="rna-pill">Updated 3D coordinate</span></div>
+  <div class="map-row"><span class="nlp-pill">Absolute token index</span><span class="sep">↔</span><span class="rna-pill">Raw (x,y,z) — breaks symmetry</span></div>
+</div>
+</div>
+
+<script>
+const TOKENS = ['A','U','G','C','A'];
+const COLORS_NT = ['#534AB7','#0F6E56','#993C1D','#993556','#534AB7'];
+const ORIG = [
+  [1.0, 0.0, 0.0],
+  [0.0, 1.5, 0.5],
+  [-1.0,0.5,-0.5],
+  [0.5,-1.0, 1.0],
+  [-0.5,-0.5,-1.0]
+];
+
+function rotZ(pts, deg){
+  const r=deg*Math.PI/180, c=Math.cos(r), s=Math.sin(r);
+  return pts.map(([x,y,z])=>[c*x-s*y, s*x+c*y, z]);
+}
+
+function dist(a,b){return Math.sqrt((a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2)}
+
+function distMatrix(pts){
+  return pts.map((a,i)=>pts.map((b,j)=>dist(a,b)));
+}
+
+function se3Forward(pts){
+  const N=pts.length;
+  const D=distMatrix(pts);
+  const attn=D.map(row=>{
+    const w=row.map(d=>Math.exp(-d));
+    const s=w.reduce((a,b)=>a+b,0);
+    return w.map(v=>v/s);
+  });
+  return pts.map((pi,i)=>{
+    let ox=0,oy=0,oz=0;
+    pts.forEach((pj,j)=>{
+      const a=attn[i][j];
+      ox+=a*(pj[0]-pi[0]);
+      oy+=a*(pj[1]-pi[1]);
+      oz+=a*(pj[2]-pi[2]);
+    });
+    return [pi[0]+ox, pi[1]+oy, pi[2]+oz];
+  });
+}
+
+const W0=[[0.3,-0.1,0.2],[-0.2,0.4,0.1],[0.1,-0.3,0.5]];
+function mlpForward(pts){
+  return pts.map(([x,y,z])=>[
+    W0[0][0]*x+W0[0][1]*y+W0[0][2]*z+0.1,
+    W0[1][0]*x+W0[1][1]*y+W0[1][2]*z-0.05,
+    W0[2][0]*x+W0[2][1]*y+W0[2][2]*z+0.08
+  ]);
+}
+
+function project(pt, W, H, scale=55){
+  return [W/2 + pt[0]*scale, H/2 - pt[1]*scale];
+}
+
+function drawMolecule(ctx, pts, outPts, label, W, H){
+  ctx.clearRect(0,0,W,H);
+  const scale=50;
+  outPts.forEach((op,i)=>{
+    const ip=pts[i];
+    const [sx,sy]=project(ip,W,H,scale);
+    const [ex,ey]=project(op,W,H,scale);
+    ctx.beginPath();
+    ctx.moveTo(sx,sy);
+    ctx.lineTo(ex,ey);
+    ctx.strokeStyle='rgba(150,150,150,0.35)';
+    ctx.lineWidth=1;
+    ctx.stroke();
+  });
+  for(let i=0;i<pts.length;i++){
+    for(let j=i+1;j<pts.length;j++){
+      const [ax,ay]=project(pts[i],W,H,scale);
+      const [bx,by]=project(pts[j],W,H,scale);
+      ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(bx,by);
+      ctx.strokeStyle='rgba(120,120,120,0.18)';ctx.lineWidth=1;ctx.stroke();
+    }
+  }
+  pts.forEach((pt,i)=>{
+    const [px,py]=project(pt,W,H,scale);
+    ctx.beginPath();ctx.arc(px,py,10,0,Math.PI*2);
+    ctx.fillStyle=COLORS_NT[i]+'33';
+    ctx.strokeStyle=COLORS_NT[i];ctx.lineWidth=1.5;
+    ctx.fill();ctx.stroke();
+    ctx.fillStyle=COLORS_NT[i];
+    ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(TOKENS[i],px,py);
+  });
+  outPts.forEach((pt,i)=>{
+    const [px,py]=project(pt,W,H,scale);
+    ctx.beginPath();ctx.arc(px,py,6,0,Math.PI*2);
+    ctx.fillStyle=COLORS_NT[i]+'88';
+    ctx.strokeStyle=COLORS_NT[i];ctx.lineWidth=1;
+    ctx.fill();ctx.stroke();
+  });
+}
+
+function drawAttn(ctx, D0, D1, W, H){
+  ctx.clearRect(0,0,W,H);
+  const N=5, cellW=W/(N+1), cellH=H/(N+1);
+  const maxD=Math.max(...D0.flat().filter(v=>v>0));
+  for(let i=0;i<N;i++){
+    for(let j=0;j<N;j++){
+      const v=1-D0[i][j]/maxD;
+      const cx=(j+1)*cellW, cy=(i+1)*cellH;
+      ctx.fillStyle=`rgba(83,74,183,${(v*0.8).toFixed(2)})`;
+      ctx.beginPath();ctx.roundRect(cx-cellW/2+2,cy-cellH/2+2,cellW-4,cellH-4,4);ctx.fill();
+      const diff=Math.abs(D0[i][j]-D1[i][j]);
+      if(diff>0.001){
+        ctx.fillStyle='rgba(200,50,50,0.7)';
+        ctx.beginPath();ctx.arc(cx+cellW/2-5,cy-cellH/2+5,3,0,Math.PI*2);ctx.fill();
+      }
+    }
+  }
+  TOKENS.forEach((t,i)=>{
+    ctx.fillStyle='rgba(120,120,120,0.7)';ctx.font='9px sans-serif';
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(t,(i+1)*cellW,cellH*0.45);
+    ctx.fillText(t,cellW*0.45,(i+1)*cellH);
+  });
+}
+
+function equivError(out1, out2){
+  let e=0;
+  out1.forEach((p,i)=>{e+=(p[0]-out2[i][0])**2+(p[1]-out2[i][1])**2+(p[2]-out2[i][2])**2});
+  return Math.sqrt(e/out1.length);
+}
+
+const cMlp=document.getElementById('c-mlp');
+const cSe3=document.getElementById('c-se3');
+const cAttn=document.getElementById('c-attn');
+
+function resizeCanvas(c){
+  const r=c.parentElement.getBoundingClientRect();
+  c.width=r.width-24;
+}
+
+function render(){
+  [cMlp,cSe3,cAttn].forEach(resizeCanvas);
+  const deg=parseInt(document.getElementById('angle').value);
+  document.getElementById('angle-val').textContent=deg+'°';
+
+  const rotPts=rotZ(ORIG,deg);
+
+  const mlpOrig=mlpForward(ORIG);
+  const mlpRot=mlpForward(rotPts);
+  const mlpExpected=rotZ(mlpOrig,deg);
+  const mlpErr=equivError(mlpRot,mlpExpected);
+
+  const se3Orig=se3Forward(ORIG);
+  const se3Rot=se3Forward(rotPts);
+  const se3Expected=rotZ(se3Orig,deg);
+  const se3Err=equivError(se3Rot,se3Expected);
+
+  const D0=distMatrix(ORIG);
+  const D1=distMatrix(rotPts);
+  let maxDiff=0;
+  D0.forEach((row,i)=>row.forEach((v,j)=>{maxDiff=Math.max(maxDiff,Math.abs(v-D1[i][j]))}));
+
+  const W1=cMlp.width, H1=cMlp.height;
+  drawMolecule(cMlp.getContext('2d'),rotPts,mlpRot,'MLP',W1,H1);
+  drawMolecule(cSe3.getContext('2d'),rotPts,se3Rot,'SE3',cSe3.width,cSe3.height);
+  drawAttn(cAttn.getContext('2d'),D0,D1,cAttn.width,cAttn.height);
+
+  document.getElementById('m-mlp').textContent=mlpErr.toFixed(3);
+  document.getElementById('m-se3').textContent=se3Err.toFixed(6);
+  document.getElementById('m-inv').textContent=maxDiff<1e-8?'0.000':maxDiff.toFixed(6);
+}
+
+let animId=null, animAngle=0;
+function animToggle(){
+  const btn=document.getElementById('anim-btn');
+  if(animId){clearInterval(animId);animId=null;btn.textContent='Play';}
+  else{
+    btn.textContent='Pause';
+    animId=setInterval(()=>{
+      animAngle=(animAngle+1.5)%360;
+      document.getElementById('angle').value=animAngle;
+      render();
+    },20);
+  }
+}
+function resetAngle(){
+  if(animId){clearInterval(animId);animId=null;document.getElementById('anim-btn').textContent='Play';}
+  document.getElementById('angle').value=0;render();
+}
+
+document.getElementById('angle').addEventListener('input',render);
+window.addEventListener('resize',render);
+render();
+</script>
